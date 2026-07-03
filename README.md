@@ -1,6 +1,8 @@
 # EY AI & Data Challenge 2026 — Water Quality Prediction
 
-This repository contains our machine learning pipeline for the **2026 EY AI & Data Challenge**, which focuses on predicting river water quality parameters in South Africa using satellite, climate, spatial, and temporal features.
+This repository contains our machine learning pipeline for the [**2026 EY AI & Data Challenge**](https://challenge.ey.com/challenges/2026-optimizing-clean-water-supply/overview
+), which focuses on predicting river water quality parameters in South Africa using satellite, climate, spatial, and temporal features.
+
 
 The challenge objective is to predict three water quality targets:
 
