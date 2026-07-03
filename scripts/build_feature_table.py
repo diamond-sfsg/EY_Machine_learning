@@ -13,8 +13,8 @@ sys.path.append(PROJECT_ROOT)
 from src.data_loader import load_raw_data
 from src.features import (
     build_feature_table,
-    add_interaction_features,
 )
+from src.feature_registry import build_feature_registry
 from src.config import (
     TARGETS,
     RAW_BASE_FEATURES,
@@ -43,6 +43,23 @@ def print_dataset_summary(df: pd.DataFrame, name: str):
     print(f"Shape: {df.shape}")
     print(f"Columns ({len(df.columns)}):")
     print(df.columns.tolist())
+
+
+def save_csv_with_warning(df: pd.DataFrame, path: str, label: str):
+    try:
+        df.to_csv(path, index=False, encoding="utf-8")
+        return True
+    except PermissionError:
+        print(f"[WARN] Could not write {label}; file may be open: {path}")
+        return False
+
+
+def save_csv_with_fallback(df: pd.DataFrame, path: str, fallback_path: str, label: str):
+    if save_csv_with_warning(df, path, label):
+        return path
+    df.to_csv(fallback_path, index=False, encoding="utf-8")
+    print(f"[WARN] Wrote {label} fallback to: {fallback_path}")
+    return fallback_path
 
 
 def main():
@@ -91,26 +108,14 @@ def main():
     # -----------------------------
     # Build main feature table
     # -----------------------------
-    # Default strategy:
-    # - include temporal features
-    # - include spatial core features
-    # - DO NOT include interaction features in baseline main table
-    #   because your feature screening showed they do not help baseline.
     df_fe = build_feature_table(
         df=df_raw,
         include_temporal=True,
         include_spatial_core=True,
-        include_interactions=False,
+        include_all_candidates=True,
         clean_output=True,
         date_col="Sample Date",
     )
-
-    # -----------------------------
-    # Optional: build candidate-only columns for reference
-    # -----------------------------
-    # If you want origin_feature.csv to also contain candidate interaction features,
-    # uncomment the next line. For now, we keep processed baseline clean.
-    # df_fe = add_interaction_features(df_fe)
 
     # -----------------------------
     # Validate processed structure
@@ -120,6 +125,7 @@ def main():
         + RAW_BASE_FEATURES
         + TEMPORAL_FEATURES
         + SPATIAL_CORE_FEATURES
+        + CANDIDATE_FEATURES
     )
 
     validate_required_columns(df_fe, expected_processed_cols, dataset_name="feature table")
@@ -134,56 +140,23 @@ def main():
     # -----------------------------
     # Save outputs
     # -----------------------------
-    df_fe.to_csv(interim_path, index=False, encoding="utf-8")
-    df_fe.to_csv(processed_path, index=False, encoding="utf-8")
+    interim_saved = save_csv_with_warning(df_fe, interim_path, "interim output")
+    processed_saved = save_csv_with_warning(df_fe, processed_path, "processed output")
+    if not processed_saved:
+        raise PermissionError(
+            f"Could not write required processed output; close the file and rerun: {processed_path}"
+        )
 
     # -----------------------------
     # Save feature registry table
     # -----------------------------
-    registry_rows = []
-
-    for feature in RAW_BASE_FEATURES:
-        registry_rows.append(
-            {
-                "feature": feature,
-                "group": "RAW_BASE_FEATURES",
-                "included_in_processed": feature in df_fe.columns,
-                "role": "baseline",
-            }
-        )
-
-    for feature in TEMPORAL_FEATURES:
-        registry_rows.append(
-            {
-                "feature": feature,
-                "group": "TEMPORAL_FEATURES",
-                "included_in_processed": feature in df_fe.columns,
-                "role": "baseline",
-            }
-        )
-
-    for feature in SPATIAL_CORE_FEATURES:
-        registry_rows.append(
-            {
-                "feature": feature,
-                "group": "SPATIAL_CORE_FEATURES",
-                "included_in_processed": feature in df_fe.columns,
-                "role": "baseline",
-            }
-        )
-
-    for feature in CANDIDATE_FEATURES:
-        registry_rows.append(
-            {
-                "feature": feature,
-                "group": "CANDIDATE_FEATURES",
-                "included_in_processed": feature in df_fe.columns,
-                "role": "candidate",
-            }
-        )
-
-    registry_df = pd.DataFrame(registry_rows)
-    registry_df.to_csv(registry_path, index=False)
+    registry_df = build_feature_registry(df_fe.columns.tolist())
+    registry_saved_path = save_csv_with_fallback(
+        registry_df,
+        registry_path,
+        os.path.join(PROJECT_ROOT, "experiments", "results", "feature_table_registry_latest.csv"),
+        "feature registry",
+    )
 
     # -----------------------------
     # Print summary
@@ -194,16 +167,16 @@ def main():
     print("Feature Table Build Completed")
     print("=" * 70)
     print(f"Raw input:       {raw_path}")
-    print(f"Interim output:  {interim_path}")
+    print(f"Interim output:  {interim_path if interim_saved else 'not updated'}")
     print(f"Processed output:{processed_path}")
-    print(f"Registry output: {registry_path}")
+    print(f"Registry output: {registry_saved_path}")
 
     print("\nIncluded baseline feature groups:")
     print(f"- RAW_BASE_FEATURES: {RAW_BASE_FEATURES}")
     print(f"- TEMPORAL_FEATURES: {TEMPORAL_FEATURES}")
     print(f"- SPATIAL_CORE_FEATURES: {SPATIAL_CORE_FEATURES}")
 
-    print("\nExcluded candidate feature groups from processed baseline:")
+    print("\nGenerated candidate feature groups for screening/admission:")
     print(f"- CANDIDATE_FEATURES: {CANDIDATE_FEATURES}")
 
 

@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 """
 Hyperparameter tuning for RF / XGBoost / LightGBM.
 
@@ -34,6 +36,7 @@ from src.evaluate import (
     build_result_row,
     results_to_dataframe,
 )
+from src.target_profiles import TARGET_PROFILES
 
 # ======================================================
 # Config
@@ -77,13 +80,11 @@ def load_feature_table(path: Path) -> pd.DataFrame:
     return df
 
 
-def get_feature_columns(df: pd.DataFrame) -> list[str]:
-    drop_cols = set(TARGET_COLUMNS + NON_FEATURE_COLUMNS)
-    feature_cols = [col for col in df.columns if col not in drop_cols]
-    feature_cols = [col for col in feature_cols if pd.api.types.is_numeric_dtype(df[col])]
-
-    if len(feature_cols) == 0:
-        raise ValueError("No usable numeric feature columns found.")
+def get_feature_columns(df: pd.DataFrame, target: str) -> list[str]:
+    feature_cols = TARGET_PROFILES[target]["feature_set"]
+    missing_cols = [col for col in feature_cols if col not in df.columns]
+    if missing_cols:
+        raise ValueError(f"Missing profile features for {target}: {missing_cols}")
     return feature_cols
 
 
@@ -169,10 +170,6 @@ def main():
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     df = load_feature_table(INPUT_FEATURE_TABLE)
-    feature_cols = get_feature_columns(df)
-
-    print(f"\nUsing {len(feature_cols)} features")
-    print("Feature preview:", feature_cols[:15])
 
     search_spaces = get_search_spaces(random_state=RANDOM_STATE)
 
@@ -183,6 +180,10 @@ def main():
         print("\n" + "=" * 70)
         print(f"TUNING TARGET: {target}")
         print("=" * 70)
+
+        feature_cols = get_feature_columns(df, target)
+        print(f"Using {len(feature_cols)} target-profile features")
+        print("Feature preview:", feature_cols[:15])
 
         df_target = df.dropna(subset=[target]).copy()
 
@@ -238,7 +239,7 @@ def main():
             comparison_rows.append(
                 build_result_row(
                     parameter=target,
-                    feature_set="df_fe",
+                    feature_set="target_profile",
                     model_name=model_name,
                     num_features=len(feature_cols),
                     metrics=all_metrics,

@@ -13,7 +13,7 @@ warnings.filterwarnings("ignore")
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.append(PROJECT_ROOT)
 
-from src.config import TARGETS, EXTENDED_BASELINE_FEATURES
+from src.config import TARGETS, ALL_FEATURES_FOR_SELECTION
 from src.models import get_models, train_model
 
 
@@ -188,7 +188,7 @@ def main():
     if missing_targets:
         raise ValueError(f"Missing target columns: {missing_targets}")
 
-    missing_features = [col for col in EXTENDED_BASELINE_FEATURES if col not in df.columns]
+    missing_features = [col for col in ALL_FEATURES_FOR_SELECTION if col not in df.columns]
     if missing_features:
         raise ValueError(f"Missing feature columns: {missing_features}")
 
@@ -208,7 +208,7 @@ def main():
         builtin_df, permutation_df = compute_feature_importance(
             df=df,
             target_col=target,
-            feature_cols=EXTENDED_BASELINE_FEATURES,
+            feature_cols=ALL_FEATURES_FOR_SELECTION,
             random_state=42,
         )
 

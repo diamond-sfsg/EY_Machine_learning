@@ -1,5 +1,7 @@
 import numpy as np
 import pandas as pd
+from sklearn.cluster import KMeans
+from sklearn.neighbors import NearestNeighbors
 
 
 def add_temporal_features(df: pd.DataFrame, date_col: str = "Sample Date") -> pd.DataFrame:
@@ -61,6 +63,57 @@ def add_interaction_features(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def add_spatial_candidate_features(
+    df: pd.DataFrame,
+    n_clusters: int = 8,
+    n_neighbors: int = 3,
+    random_state: int = 42,
+) -> pd.DataFrame:
+    df = df.copy()
+
+    required_cols = ["Latitude", "Longitude"]
+    missing = [col for col in required_cols if col not in df.columns]
+    if missing:
+        raise ValueError(f"Missing required columns for spatial candidates: {missing}")
+
+    coords = df[required_cols].astype(float).to_numpy()
+    n_samples = len(df)
+    if n_samples == 0:
+        df["geo_cluster"] = pd.Series(dtype=int)
+        for rank in range(1, n_neighbors + 1):
+            df[f"nn_dist_{rank}"] = pd.Series(dtype=float)
+        return df
+
+    effective_clusters = max(1, min(n_clusters, n_samples))
+    kmeans = KMeans(
+        n_clusters=effective_clusters,
+        random_state=random_state,
+        n_init=10,
+    )
+    df["geo_cluster"] = kmeans.fit_predict(coords).astype(int)
+
+    # Query one extra neighbor because the nearest point is the row itself.
+    effective_neighbors = min(n_neighbors + 1, n_samples)
+    nn = NearestNeighbors(n_neighbors=effective_neighbors)
+    nn.fit(coords)
+    distances, _ = nn.kneighbors(coords)
+
+    available_neighbor_distances = distances[:, 1:]
+    for rank in range(1, n_neighbors + 1):
+        if rank <= available_neighbor_distances.shape[1]:
+            df[f"nn_dist_{rank}"] = available_neighbor_distances[:, rank - 1]
+        else:
+            df[f"nn_dist_{rank}"] = np.nan
+
+    return df
+
+
+def add_candidate_features(df: pd.DataFrame) -> pd.DataFrame:
+    df = add_spatial_candidate_features(df)
+    df = add_interaction_features(df)
+    return df
+
+
 def clean_feature_table(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
 
@@ -78,7 +131,9 @@ def build_feature_table(
     df: pd.DataFrame,
     include_temporal: bool = True,
     include_spatial_core: bool = True,
+    include_spatial_candidates: bool = False,
     include_interactions: bool = False,
+    include_all_candidates: bool = False,
     clean_output: bool = True,
     date_col: str = "Sample Date",
 ) -> pd.DataFrame:
@@ -90,8 +145,14 @@ def build_feature_table(
     if include_spatial_core:
         df_out = add_spatial_polynomial_features(df_out)
 
-    if include_interactions:
-        df_out = add_interaction_features(df_out)
+    if include_all_candidates:
+        df_out = add_candidate_features(df_out)
+    else:
+        if include_spatial_candidates:
+            df_out = add_spatial_candidate_features(df_out)
+
+        if include_interactions:
+            df_out = add_interaction_features(df_out)
 
     if clean_output:
         df_out = clean_feature_table(df_out)
